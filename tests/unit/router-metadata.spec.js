@@ -17,6 +17,14 @@ function navGroupFor(path) {
 describe('Router metadata', () => {
   it('covers every registered application route with core metadata', () => {
     const expected = [
+      { name: 'login', path: '/login', group: 'System', title: 'Sign in' },
+      {
+        name: 'forgot-password',
+        path: '/forgot-password',
+        group: 'System',
+        title: 'Forgot password',
+      },
+      { name: 'reset-password', path: '/reset-password', group: 'System', title: 'Reset password' },
       { name: 'dashboard', path: '/dashboard', group: 'Overview', title: 'Dashboard' },
       {
         name: 'students',
@@ -145,7 +153,13 @@ describe('Router metadata', () => {
   })
 
   it('keeps navigable routes aligned with sidebar/search navigation metadata', () => {
-    const navigable = router.getRoutes().filter((route) => route.name && route.name !== 'not-found')
+    const navigable = router
+      .getRoutes()
+      .filter(
+        (route) =>
+          route.name &&
+          !['login', 'forgot-password', 'reset-password', 'not-found'].includes(route.name),
+      )
 
     navigable.forEach((route) => {
       const item = findNavItem(route.path)
@@ -159,6 +173,16 @@ describe('Router metadata', () => {
     })
 
     expect(searchablePages).toHaveLength(navigable.length)
+  })
+})
+
+describe('Authentication route contracts', () => {
+  it('requires authentication for the application shell and keeps login public', () => {
+    expect(router.resolve('/login').meta.title).toBe('Sign in')
+    expect(router.resolve('/login').meta.requiresAuth).toBeUndefined()
+    expect(router.resolve('/dashboard').meta.requiresAuth).toBe(true)
+    expect(router.resolve('/students').meta.requiresAuth).toBe(true)
+    expect(router.resolve('/not-a-real-page').meta.requiresAuth).toBe(true)
   })
 })
 

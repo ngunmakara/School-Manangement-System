@@ -56,6 +56,15 @@ vi.mock('../../src/stores/notifications', () => ({
   }),
 }))
 
+vi.mock('../../src/stores/auth', () => ({
+  useAuthStore: () => ({
+    displayName: 'CampusHub user',
+    userEmail: '',
+    userInitials: 'CH',
+    logout: vi.fn(),
+  }),
+}))
+
 vi.mock('../../src/stores/semesters', () => ({
   useSemestersStore: () => ({
     activeSemester: null,

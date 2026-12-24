@@ -1,8 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { currentUser } from '../../data/demoData'
 import { searchablePages } from '../../data/navigation'
+import { useAuthStore } from '../../stores/auth'
 import { useNotificationsStore } from '../../stores/notifications'
 import { formatNotificationTime } from '../../utils/notifications'
 import { useToast } from '../../composables/useToast'
@@ -23,6 +23,7 @@ const emit = defineEmits(['toggle-sidebar', 'toggle-collapse', 'mobile-trigger-m
 const route = useRoute()
 const router = useRouter()
 const { push: toast } = useToast()
+const authStore = useAuthStore()
 const notificationsStore = useNotificationsStore()
 
 const pageTitle = computed(() => route.meta.title || 'CampusHub')
@@ -168,14 +169,18 @@ function goToSettings() {
   router.push({ name: 'settings' })
 }
 
-function handleSignOut() {
+async function handleSignOut() {
   closeMenus()
-  toast({
-    variant: 'warning',
-    title: 'Demo session only',
-    message:
-      'Authentication and sign out require a backend, which is not part of this frontend demo.',
-  })
+  const result = await authStore.logout()
+  await router.replace({ name: 'login' })
+
+  if (!result.ok && result.error?.status !== 401) {
+    toast({
+      variant: 'warning',
+      title: 'Signed out locally',
+      message: 'The server could not be reached, but your session was cleared on this device.',
+    })
+  }
 }
 
 function handleDocumentPointerDown(event) {
@@ -372,18 +377,18 @@ onBeforeUnmount(() => {
           aria-label="Open account menu"
           @click="toggleMenu('user')"
         >
-          <span class="avatar">{{ currentUser.initials }}</span>
+          <span class="avatar">{{ authStore.userInitials }}</span>
           <span class="user-menu-text">
-            <span class="user-menu-name">{{ currentUser.name }}</span>
-            <span class="user-menu-role">{{ currentUser.role }}</span>
+            <span class="user-menu-name">{{ authStore.displayName }}</span>
+            <span class="user-menu-role">CampusHub account</span>
           </span>
           <i class="bi bi-chevron-down" aria-hidden="true"></i>
         </button>
 
         <div v-if="openMenu === 'user'" class="ch-dropdown">
           <div class="dropdown-header-custom">
-            <strong>{{ currentUser.name }}</strong>
-            <span>{{ currentUser.email }}</span>
+            <strong>{{ authStore.displayName }}</strong>
+            <span>{{ authStore.userEmail || 'No email on file' }}</span>
           </div>
           <button type="button" class="dropdown-item-custom" @click="goToSettings()">
             <i class="bi bi-gear" aria-hidden="true"></i>

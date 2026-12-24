@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppSidebar from '../components/layout/AppSidebar.vue'
 import AppTopbar from '../components/layout/AppTopbar.vue'
-import ToastStack from '../components/common/ToastStack.vue'
 import { useSettingsStore } from '../stores/settings'
 
 const MOBILE_MEDIA_QUERY = '(max-width: 991.98px)'
@@ -95,7 +94,8 @@ function closeMobileSidebar({ restoreFocus = false } = {}) {
   mobileOpen.value = false
   nextTick(() => {
     if (restoreFocus) restoreMobileFocus()
-    else if (resolveElement(sidebarRef.value)?.contains(document.activeElement)) focusMobileTrigger()
+    else if (resolveElement(sidebarRef.value)?.contains(document.activeElement))
+      focusMobileTrigger()
   })
 }
 
@@ -213,11 +213,10 @@ onBeforeUnmount(() => {
         </span>
         <span>
           <i class="bi bi-info-circle" aria-hidden="true"></i>
-          Mixed data sources — some modules use the CampusHub API while others store records in this browser.
+          Mixed data sources — some modules use the CampusHub API while others store records in this
+          browser.
         </span>
       </footer>
     </div>
-
-    <ToastStack />
   </div>
 </template>

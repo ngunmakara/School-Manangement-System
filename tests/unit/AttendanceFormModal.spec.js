@@ -2,31 +2,69 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AttendanceFormModal from '../../src/components/attendance/AttendanceFormModal.vue'
+import {
+  createAttendance as createAttendanceApi,
+  fetchAttendance,
+  updateAttendance as updateAttendanceApi,
+} from '../../src/api/attendanceService'
 import { useAttendanceStore } from '../../src/stores/attendance'
 
+vi.mock('../../src/api/attendanceService', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    fetchAttendance: vi.fn(),
+    createAttendance: vi.fn(),
+    updateAttendance: vi.fn(),
+    deleteAttendance: vi.fn(),
+  }
+})
+
 const students = [
-  { uid: 'student_1', studentId: 'S1001', fullName: 'Ada Lovelace' },
-  { uid: 'student_2', studentId: 'S1002', fullName: 'Grace Hopper' },
+  { uid: '1', studentId: 'S1001', fullName: 'Ada Lovelace' },
+  { uid: '2', studentId: 'S1002', fullName: 'Grace Hopper' },
 ]
 const sections = [{ uid: 'section_1', code: 'CS101-A' }]
 const enrollments = [
-  { studentUid: 'student_1', sectionUid: 'section_1', status: 'enrolled' },
-  { studentUid: 'student_2', sectionUid: 'section_1', status: 'enrolled' },
+  { studentUid: '1', sectionUid: 'section_1', status: 'enrolled' },
+  { studentUid: '2', sectionUid: 'section_1', status: 'enrolled' },
 ]
+
+function apiAttendance(overrides = {}) {
+  return {
+    id: 10,
+    studentUid: '1',
+    studentId: 'S1001',
+    studentName: 'Ada Lovelace',
+    sectionUid: 'section_1',
+    date: '2026-03-10',
+    status: 'present',
+    createdAt: '2026-03-10T08:00:00.000Z',
+    updatedAt: '2026-03-10T08:00:00.000Z',
+    ...overrides,
+  }
+}
 
 let pinia
 
+async function seedAttendance(records = [apiAttendance()]) {
+  fetchAttendance.mockResolvedValue({ content: records })
+  const store = useAttendanceStore()
+  await store.loadAttendance()
+  return store
+}
+
 beforeEach(() => {
-  window.localStorage.clear()
   pinia = createPinia()
   setActivePinia(pinia)
+  vi.clearAllMocks()
+  fetchAttendance.mockResolvedValue({ content: [] })
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
   document.body.innerHTML = ''
   document.body.classList.remove('ch-modal-open')
-  window.localStorage.clear()
 })
 
 async function openForm(props = {}) {
@@ -61,44 +99,51 @@ describe('AttendanceFormModal', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Select a student.')
+    expect(createAttendanceApi).not.toHaveBeenCalled()
     expect(wrapper.emitted('saved')).toBeUndefined()
 
     wrapper.unmount()
   })
 
-  it('saves a valid local attendance record and emits it', async () => {
+  it('saves a valid attendance record to the API and emits the mapped result', async () => {
+    createAttendanceApi.mockResolvedValue(apiAttendance({ status: 'late' }))
     const wrapper = await openForm()
 
-    await wrapper.get('#attendance-field-student').setValue('student_1')
+    await wrapper.get('#attendance-field-student').setValue('1')
     await wrapper.get('#attendance-field-status').setValue('late')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
+    expect(createAttendanceApi).toHaveBeenCalledWith({
+      studentUid: 1,
+      sectionUid: 'section_1',
+      date: '2026-03-10',
+      status: 'late',
+    })
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('saved')[0][0]).toMatchObject({
       mode: 'add',
+      persisted: true,
       attendance: {
-        studentUid: 'student_1',
+        uid: '10',
+        studentUid: '1',
         sectionUid: 'section_1',
         date: '2026-03-10',
         status: 'late',
       },
     })
+    expect(wrapper.text()).toContain('Attendance records are saved to the CampusHub server.')
 
     wrapper.unmount()
   })
 
-  it('shows duplicate and unresolved-student guidance', async () => {
-    const store = useAttendanceStore()
-    store.addAttendance(
-      { studentUid: 'student_1', sectionUid: 'section_1', date: '2026-03-10', status: 'present' },
-      { sections, roster: students },
-    )
+  it('shows duplicate and unresolved-student guidance without calling the API', async () => {
+    await seedAttendance()
 
     const wrapper = await openForm({
       enrollments: [
         ...enrollments,
-        { studentUid: 'student_9', sectionUid: 'section_1', status: 'enrolled' },
+        { studentUid: '9', sectionUid: 'section_1', status: 'enrolled' },
       ],
     })
 
@@ -106,52 +151,45 @@ describe('AttendanceFormModal', () => {
       '1 enrollment record for this section could not be matched to a student and was excluded.',
     )
 
-    await wrapper.get('#attendance-field-student').setValue('student_1')
+    await wrapper.get('#attendance-field-student').setValue('1')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(wrapper.text()).toContain(
       'Attendance for this student, section, and date already exists.',
     )
+    expect(createAttendanceApi).not.toHaveBeenCalled()
     expect(wrapper.emitted('saved')).toBeUndefined()
 
     wrapper.unmount()
   })
 
-  it('warns when browser storage is not accepting saves', async () => {
+  it('shows a server API note instead of legacy browser storage guidance', async () => {
     const wrapper = await openForm()
-    const store = useAttendanceStore()
-    store.persistenceState = 'failed'
-    await flushPromises()
 
-    expect(wrapper.text()).toContain(
-      'Browser storage is not accepting saves. Attendance changes will last for this session only.',
-    )
+    expect(wrapper.text()).toContain('Attendance records are saved to the CampusHub server.')
+    expect(wrapper.text()).not.toContain('localStorage')
 
     wrapper.unmount()
   })
 
-  it('shows a historical edit-only option and saves a status edit for an inactive student', async () => {
-    const store = useAttendanceStore()
-    const added = store.addAttendance(
-      { studentUid: 'student_1', sectionUid: 'section_1', date: '2026-03-10', status: 'present' },
-      { sections, roster: students },
-    )
-    expect(added.ok).toBe(true)
+  it('shows a historical edit-only option and saves a status edit via the API', async () => {
+    await seedAttendance()
+    updateAttendanceApi.mockResolvedValue(apiAttendance({ status: 'late' }))
 
     const wrapper = await openForm({
       attendance: {
-        ...added.attendance,
+        ...useAttendanceStore().attendance[0],
         studentName: 'Ada Lovelace',
         studentId: 'S1001',
       },
-      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== 'student_1'),
+      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== '1'),
     })
 
     expect(wrapper.text()).toContain('Historical record')
     const studentSelect = wrapper.get('#attendance-field-student')
     expect(studentSelect.findAll('option').map((option) => option.attributes('value'))).toContain(
-      'student_1',
+      '1',
     )
     expect(studentSelect.findAll('option').map((option) => option.text())).toEqual([
       'Select an enrolled student',
@@ -163,12 +201,18 @@ describe('AttendanceFormModal', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
+    expect(updateAttendanceApi).toHaveBeenCalledWith('10', {
+      studentUid: 1,
+      sectionUid: 'section_1',
+      date: '2026-03-10',
+      status: 'late',
+    })
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('saved')[0][0]).toMatchObject({
       mode: 'edit',
       attendance: {
-        uid: added.attendance.uid,
-        studentUid: 'student_1',
+        uid: '10',
+        studentUid: '1',
         sectionUid: 'section_1',
         date: '2026-03-10',
         status: 'late',
@@ -180,7 +224,7 @@ describe('AttendanceFormModal', () => {
 
   it('does not expose historical students when creating a new record', async () => {
     const wrapper = await openForm({
-      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== 'student_1'),
+      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== '1'),
     })
 
     expect(wrapper.text()).not.toContain('Historical record')
@@ -195,20 +239,15 @@ describe('AttendanceFormModal', () => {
   })
 
   it('removes the historical option when the edit identity changes', async () => {
-    const store = useAttendanceStore()
-    const added = store.addAttendance(
-      { studentUid: 'student_1', sectionUid: 'section_1', date: '2026-03-10', status: 'present' },
-      { sections, roster: students },
-    )
-    expect(added.ok).toBe(true)
+    await seedAttendance()
 
     const wrapper = await openForm({
       attendance: {
-        ...added.attendance,
+        ...useAttendanceStore().attendance[0],
         studentName: 'Ada Lovelace',
         studentId: 'S1001',
       },
-      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== 'student_1'),
+      enrollments: enrollments.filter((enrollment) => enrollment.studentUid !== '1'),
     })
 
     await wrapper.get('#attendance-field-date').setValue('2026-03-11')
@@ -221,6 +260,26 @@ describe('AttendanceFormModal', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Select a student.')
+    expect(updateAttendanceApi).not.toHaveBeenCalled()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+
+    wrapper.unmount()
+  })
+
+  it('displays API validation errors returned when saving', async () => {
+    createAttendanceApi.mockRejectedValue(
+      Object.assign(new Error('The given data was invalid.'), {
+        status: 422,
+        errors: { studentUid: ['Select a valid student.'] },
+      }),
+    )
+    const wrapper = await openForm()
+
+    await wrapper.get('#attendance-field-student').setValue('1')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Select a valid student.')
     expect(wrapper.emitted('saved')).toBeUndefined()
 
     wrapper.unmount()

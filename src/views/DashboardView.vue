@@ -18,13 +18,15 @@ import {
 import { getAttendanceSummary, mapAttendanceSummary } from '../api/attendanceService'
 import { fetchStudents, mapApiStudent } from '../api/studentService'
 import { formatStudentDate, getAvatarTone, getInitials } from '../utils/students'
-import { currentUser, recentActivities, upcomingSchedule } from '../data/demoData'
+import { recentActivities, upcomingSchedule } from '../data/demoData'
+import { useAuthStore } from '../stores/auth'
 import { useCoursesStore } from '../stores/courses'
 import { useSemestersStore } from '../stores/semesters'
 import { useToast } from '../composables/useToast'
 
 const RECENT_LIMIT = 5
 
+const authStore = useAuthStore()
 const coursesStore = useCoursesStore()
 const semestersStore = useSemestersStore()
 const { push: toast } = useToast()
@@ -400,7 +402,7 @@ const greeting = computed(() => {
   return 'Good evening'
 })
 
-const firstName = computed(() => currentUser.name.split(' ')[0])
+const firstName = computed(() => authStore.displayName.split(' ')[0])
 
 const today = new Intl.DateTimeFormat('en-US', {
   weekday: 'long',

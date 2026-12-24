@@ -43,7 +43,6 @@ const sortKey = ref('date')
 const sortDir = ref('desc')
 const page = ref(1)
 const pageSize = ref(10)
-const storageRetryError = ref('')
 
 const formOpen = ref(false)
 const detailsOpen = ref(false)
@@ -233,87 +232,17 @@ const directorySubtitle = computed(() => {
   return `${scopedAttendance.value.length} attendance records for the selected section and date`
 })
 
-const storageAlerts = computed(() => {
-  const alerts = []
-
-  if (store.storageState === 'unavailable' || store.persistenceState === 'unavailable') {
-    alerts.push({
-      variant: 'danger',
-      icon: 'bi-hdd-stack',
-      text:
-        storageRetryError.value ||
-        'Browser storage is unavailable. Attendance changes will last for this session only.',
-      retry: true,
-    })
-  } else if (store.persistenceState === 'failed') {
-    alerts.push({
-      variant: 'danger',
-      icon: 'bi-exclamation-triangle',
-      text:
-        storageRetryError.value ||
-        store.persistenceError ||
-        'Browser storage is not accepting attendance saves. Recent changes will be lost when you refresh.',
-      retry: true,
-    })
-  }
-
-  const recovery = store.recovery
-  if (!recovery) return alerts
-
-  if (recovery.kind === 'invalid-json' || recovery.kind === 'invalid-format') {
-    alerts.push({
-      variant: 'warning',
-      icon: 'bi-shield-exclamation',
-      text: 'Saved attendance data could not be read, so the list started empty. New changes can still be saved.',
-      retry: false,
-    })
-    return alerts
-  }
-
-  const changes = []
-  if (recovery.discarded > 0) {
-    changes.push(
-      `${recovery.discarded} invalid or duplicate ${
-        recovery.discarded === 1 ? 'record was' : 'records were'
-      } removed`,
-    )
-  }
-  if (recovery.corrected > 0) {
-    changes.push(
-      `${recovery.corrected} ${recovery.corrected === 1 ? 'record was' : 'records were'} repaired`,
-    )
-  }
-  if (recovery.duplicateIdentity > 0) {
-    changes.push(
-      `${recovery.duplicateIdentity} duplicate student, section, and date ${
-        recovery.duplicateIdentity === 1 ? 'record was' : 'records were'
-      } removed`,
-    )
-  }
-
-  if (changes.length) {
-    alerts.push({
-      variant: 'warning',
-      icon: 'bi-shield-exclamation',
-      text: `Some saved attendance records needed attention: ${changes.join('; ')}. Recoverable records were kept.`,
-      retry: false,
-    })
-  }
-
-  return alerts
-})
-
+const apiErrorBanner = computed(() => (store.loadState === 'error' ? store.loadError : ''))
 const studentDirectoryAlert = computed(() => {
-  if (studentsStore.isApiMode) {
-    const loaded = studentsStore.students.length
-    const total = Number(studentsStore.filteredTotal) || loaded
+  const loaded = studentsStore.students.length
+  const total = Number(studentsStore.filteredTotal) || loaded
+  if (studentsStore.isApiMode && total > loaded) {
     return {
       variant: 'info',
       icon: 'bi-info-circle',
-      text: `Student choices are limited to the currently loaded API page (${loaded} of ${total} shown). Enrollments that cannot be resolved from this page are excluded from the roster.`,
+      text: `Student choices are limited to the currently loaded API page (${loaded} of ${total} shown).`,
     }
   }
-
   if (!studentsStore.students.length) {
     return {
       variant: 'warning',
@@ -321,7 +250,6 @@ const studentDirectoryAlert = computed(() => {
       text: 'No students are available yet. Add a student before recording attendance.',
     }
   }
-
   return null
 })
 
@@ -377,12 +305,9 @@ watch(
   { immediate: true },
 )
 
-watch(
-  [searchTerm, statusFilter, sortKey, sortDir, selectedSectionUid, selectedDate],
-  () => {
-    page.value = 1
-  },
-)
+watch([searchTerm, statusFilter, sortKey, sortDir, selectedSectionUid, selectedDate, page, pageSize], () => {
+  reloadAttendance()
+})
 
 watch(totalPages, (value) => {
   if (page.value > value) page.value = value
@@ -404,6 +329,27 @@ function toggleSort(key) {
     sortDir.value = 'asc'
   }
   page.value = 1
+}
+
+function buildQuery() {
+  return {
+    page: Math.max(0, page.value - 1),
+    size: pageSize.value,
+    date: selectedDate.value,
+    sectionUid: selectedSectionUid.value || undefined,
+    status: statusFilter.value || undefined,
+    search: searchTerm.value || undefined,
+    sortBy: sortKey.value,
+    sortDir: sortDir.value,
+  }
+}
+
+async function reloadAttendance() {
+  if (!selectedSectionUid.value) {
+    store.attendance = []
+    return false
+  }
+  return store.loadAttendance(buildQuery())
 }
 
 function openAdd() {
@@ -430,11 +376,11 @@ function closeDeleteDialog(open) {
   if (!open) deleteTarget.value = null
 }
 
-function confirmDelete() {
+async function confirmDelete() {
   if (!deleteTarget.value) return
 
   const target = deleteTarget.value
-  const result = store.deleteAttendance(target.uid)
+  const result = await store.deleteAttendance(target.uid)
 
   if (!result.ok) {
     toast({
@@ -451,34 +397,28 @@ function confirmDelete() {
     detailsOpen.value = false
   }
 
-  const persisted = result.persisted !== false
-
   toast({
-    variant: persisted ? 'success' : 'warning',
-    title: persisted ? 'Attendance deleted' : 'Attendance removed for this session',
-    message: persisted
-      ? `${target.studentName} was removed from ${target.sectionCode}.`
-      : 'Browser storage could not save this deletion. The record will return if you refresh.',
+    variant: 'success',
+    title: 'Attendance deleted',
+    message: `${target.studentName} was removed from ${target.sectionCode}.`,
   })
   deleteTarget.value = null
+  reloadAttendance()
 }
 
-function handleSaved({ mode, attendance, persisted }) {
+function handleSaved({ mode, attendance }) {
   formOpen.value = false
   editingAttendance.value = null
 
   if (mode === 'add') page.value = 1
 
-  const saved = persisted !== false
   const action = mode === 'edit' ? 'updated' : 'added'
-
   toast({
-    variant: saved ? 'success' : 'warning',
-    title: saved ? `Attendance ${action}` : `Attendance ${action} for this session`,
-    message: saved
-      ? `${attendance.studentUid} was saved to browser storage.`
-      : 'Browser storage could not save this change. It will be lost when you refresh.',
+    variant: 'success',
+    title: `Attendance ${action}`,
+    message: `Attendance for ${attendance.studentName || 'student'} was saved to the CampusHub server.`,
   })
+  reloadAttendance()
 }
 
 async function handleDetailsEdit(record) {
@@ -486,39 +426,6 @@ async function handleDetailsEdit(record) {
   await nextTick()
   editingAttendance.value = record
   formOpen.value = true
-}
-
-function retryStorage() {
-  storageRetryError.value = ''
-
-  let result
-  try {
-    result = store.retryPersist()
-  } catch {
-    storageRetryError.value = 'Browser storage could not be checked.'
-    toast({
-      variant: 'danger',
-      title: 'Could not save attendance changes',
-      message: storageRetryError.value,
-    })
-    return
-  }
-
-  if (result.ok) {
-    toast({
-      variant: 'success',
-      title: 'Attendance changes saved',
-      message: 'Browser storage accepted the pending attendance changes.',
-    })
-    return
-  }
-
-  storageRetryError.value = result.error || 'Browser storage is still not accepting saves.'
-  toast({
-    variant: 'danger',
-    title: 'Could not save attendance changes',
-    message: storageRetryError.value,
-  })
 }
 
 async function handleQueryAction() {
@@ -532,12 +439,13 @@ async function handleQueryAction() {
 }
 
 onMounted(async () => {
-  store.loadAttendance()
   enrollmentsStore.loadEnrollments()
   sectionsStore.loadSections()
   subjectsStore.loadSubjects()
   semestersStore.loadSemesters()
+  studentsStore.loadStudents({ page: 0, size: 100 })
   await handleQueryAction()
+  reloadAttendance()
 })
 
 watch(() => route.query.action, handleQueryAction)
@@ -547,14 +455,14 @@ watch(() => route.query.action, handleQueryAction)
   <div>
     <PageHeader
       title="Attendance"
-      description="Record attendance for actively enrolled students in each class section. Attendance records are stored in this browser and are not synced to the CampusHub server."
+      description="Record attendance for students by class section. Attendance records are stored on the CampusHub server."
       eyebrow="Academic operations"
       eyebrow-icon="bi-clipboard-check"
     >
       <template #actions>
         <span class="demo-flag">
-          <i class="bi bi-hdd" aria-hidden="true"></i>
-          Browser storage
+          <i class="bi bi-cloud-check" aria-hidden="true"></i>
+          Server API
         </span>
         <button type="button" class="btn-ch btn-ch-primary" @click="openAdd">
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
@@ -565,40 +473,15 @@ watch(() => route.query.action, handleQueryAction)
 
     <div v-if="store.loadState === 'loading'" class="ch-alert is-info" role="status">
       <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
-      <span>Loading attendance records from browser storage…</span>
+      <span>Loading attendance records from the CampusHub API…</span>
     </div>
 
-    <div v-if="store.loadState === 'error'" class="ch-alert is-warning" role="alert">
-      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-      <span>{{ store.loadError }}</span>
-      <button
-        type="button"
-        class="btn-ch btn-ch-soft btn-ch-sm api-retry"
-        @click="store.loadAttendance()"
-      >
+    <div v-else-if="apiErrorBanner" class="ch-alert is-warning" role="alert">
+      <i class="bi bi-cloud-slash" aria-hidden="true"></i>
+      <span>{{ apiErrorBanner }}</span>
+      <button type="button" class="btn-ch btn-ch-soft btn-ch-sm api-retry" @click="reloadAttendance()">
         <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
         Retry
-      </button>
-    </div>
-
-    <div
-      v-for="alert in storageAlerts"
-      :key="alert.text"
-      class="ch-alert"
-      :class="`is-${alert.variant}`"
-      role="alert"
-      aria-label="Attendance storage status"
-    >
-      <i class="bi" :class="alert.icon" aria-hidden="true"></i>
-      <span>{{ alert.text }}</span>
-      <button
-        v-if="alert.retry"
-        type="button"
-        class="btn-ch btn-ch-soft btn-ch-sm api-retry"
-        @click="retryStorage"
-      >
-        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-        Retry save
       </button>
     </div>
 
@@ -708,9 +591,9 @@ watch(() => route.query.action, handleQueryAction)
           v-if="store.loadState === 'error'"
           icon="bi-exclamation-triangle"
           title="Attendance records unavailable"
-          message="Browser storage could not be read. Try loading the attendance records again."
+          :message="store.loadError || 'Attendance records could not be loaded. Try again.'"
         >
-          <button type="button" class="btn-ch btn-ch-primary" @click="store.loadAttendance()">
+          <button type="button" class="btn-ch btn-ch-primary" @click="reloadAttendance()">
             <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
             Retry
           </button>

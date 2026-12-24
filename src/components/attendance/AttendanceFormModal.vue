@@ -160,29 +160,11 @@ const historicalEditNote = computed(() =>
     : '',
 )
 
-const storageNote = computed(() => {
-  if (store.storageState === 'unavailable' || store.persistenceState === 'unavailable') {
-    return {
-      warning: true,
-      icon: 'bi-exclamation-triangle',
-      text: 'Browser storage is unavailable. This attendance record will last for this session only.',
-    }
-  }
-
-  if (store.persistenceState === 'failed') {
-    return {
-      warning: true,
-      icon: 'bi-exclamation-triangle',
-      text: 'Browser storage is not accepting saves. Attendance changes will last for this session only.',
-    }
-  }
-
-  return {
-    warning: false,
-    icon: 'bi-hdd',
-    text: "Attendance records are stored in this browser's localStorage and are not synced to the CampusHub server.",
-  }
-})
+const storageNote = {
+  warning: false,
+  icon: 'bi-cloud-check',
+  text: 'Attendance records are saved to the CampusHub server.',
+}
 
 function clearErrors() {
   Object.keys(errors).forEach((key) => delete errors[key])

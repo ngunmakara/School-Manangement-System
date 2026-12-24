@@ -4,13 +4,6 @@
  * No record here represents a real student, teacher, or institution.
  */
 
-export const currentUser = {
-  name: 'Amara Mensah',
-  initials: 'AM',
-  role: 'University Registrar',
-  email: 'amara.mensah@campushub.demo',
-}
-
 export const academicTerm = {
   year: '2025 / 2026',
   term: 'Fall Semester',

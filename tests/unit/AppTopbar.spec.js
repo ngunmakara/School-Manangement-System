@@ -14,6 +14,12 @@ async function mountTopbar() {
     routes: [
       { path: '/', component: { template: '<div />' } },
       {
+        path: '/login',
+        name: 'login',
+        component: { template: '<div />' },
+        meta: { title: 'Sign in', group: 'System' },
+      },
+      {
         path: '/dashboard',
         name: 'dashboard',
         component: { template: '<div />' },
@@ -157,6 +163,23 @@ describe('AppTopbar notifications', () => {
 
     expect(router.currentRoute.value.name).toBe('settings')
     expect(router.currentRoute.value.query).toEqual({})
+    wrapper.unmount()
+  })
+
+  it('signs out through the auth store and routes to login', async () => {
+    const { wrapper, router } = await mountTopbar()
+    await flushPromises()
+
+    await wrapper.get('button[aria-label="Open account menu"]').trigger('click')
+    await flushPromises()
+
+    const signOut = wrapper
+      .findAll('button.dropdown-item-custom')
+      .find((btn) => btn.text().includes('Sign out'))
+    await signOut.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('login')
     wrapper.unmount()
   })
 })

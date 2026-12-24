@@ -1,6 +1,12 @@
+import { getActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import DashboardView from '../views/DashboardView.vue'
+import { useAuthStore } from '../stores/auth'
+import { isAuthExpired, readStoredAuth } from '../utils/authStorage'
 
+const LoginView = () => import('../views/LoginView.vue')
+const ForgotPasswordView = () => import('../views/ForgotPasswordView.vue')
+const ResetPasswordView = () => import('../views/ResetPasswordView.vue')
 const StudentsView = () => import('../views/StudentsView.vue')
 const TeachersView = () => import('../views/TeachersView.vue')
 const DepartmentsView = () => import('../views/DepartmentsView.vue')
@@ -20,8 +26,41 @@ const NotFoundView = () => import('../views/NotFoundView.vue')
 
 const routes = [
   {
+    path: '/login',
+    name: 'login',
+    component: LoginView,
+    meta: {
+      title: 'Sign in',
+      group: 'System',
+      guestOnly: true,
+    },
+  },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: ForgotPasswordView,
+    meta: {
+      title: 'Forgot password',
+      group: 'System',
+      guestOnly: true,
+    },
+  },
+  {
+    path: '/reset-password',
+    name: 'reset-password',
+    component: ResetPasswordView,
+    meta: {
+      title: 'Reset password',
+      group: 'System',
+      guestOnly: true,
+    },
+  },
+  {
     path: '/',
     component: () => import('../layouts/AppLayout.vue'),
+    meta: {
+      requiresAuth: true,
+    },
     children: [
       {
         path: '',
@@ -323,6 +362,33 @@ const router = createRouter({
   scrollBehavior() {
     return { top: 0 }
   },
+})
+
+function hasAuthenticatedSession() {
+  if (getActivePinia()) {
+    const authStore = useAuthStore()
+    if (authStore.getAccessToken()) return true
+  }
+
+  const stored = readStoredAuth()
+  return Boolean(stored && !isAuthExpired(stored))
+}
+
+router.beforeEach((to) => {
+  const isAuthenticated = hasAuthenticatedSession()
+
+  if (to.meta.guestOnly) {
+    return isAuthenticated ? { name: 'dashboard' } : true
+  }
+
+  if (to.meta.requiresAuth && !isAuthenticated) {
+    return {
+      name: 'login',
+      query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : {},
+    }
+  }
+
+  return true
 })
 
 router.afterEach((to) => {

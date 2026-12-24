@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import BaseModal from '../common/BaseModal.vue'
 import StatusBadge from '../common/StatusBadge.vue'
-import { useAttendanceStore } from '../../stores/attendance'
 import { attendanceStatusLabel } from '../../utils/attendance'
 import { formatStudentDate } from '../../utils/students'
 
@@ -19,35 +18,15 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'edit'])
 
-const store = useAttendanceStore()
-
 const statusText = computed(
   () => props.attendance?.statusLabel || attendanceStatusLabel(props.attendance?.status),
 )
 
-const storageNote = computed(() => {
-  if (store.storageState === 'unavailable' || store.persistenceState === 'unavailable') {
-    return {
-      warning: true,
-      icon: 'bi-exclamation-triangle',
-      text: 'Browser storage is unavailable. Changes to this attendance record last for this session only.',
-    }
-  }
-
-  if (store.persistenceState === 'failed') {
-    return {
-      warning: true,
-      icon: 'bi-exclamation-triangle',
-      text: 'Browser storage is not accepting saves. Changes to this attendance record last for this session only.',
-    }
-  }
-
-  return {
-    warning: false,
-    icon: 'bi-hdd',
-    text: "This record is stored in this browser's localStorage and is not synced to the CampusHub server.",
-  }
-})
+const storageNote = {
+  warning: false,
+  icon: 'bi-cloud-check',
+  text: 'This record is saved on the CampusHub server.',
+}
 </script>
 
 <template>
@@ -124,7 +103,7 @@ const storageNote = computed(() => {
 
       <p class="detail-note" :class="{ 'is-warning': storageNote.warning }">
         <i class="bi" :class="storageNote.icon" aria-hidden="true"></i>
-        {{ storageNote.text }} Attendance is recorded against active local enrollment records only.
+        {{ storageNote.text }}
       </p>
     </div>
 
